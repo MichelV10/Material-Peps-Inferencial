@@ -1,0 +1,87 @@
+---
+title: "EP01-respuesta-equipo-8"
+author: "Diego Lefiman | Michel Vargas | Gustavo Vásquez"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+
+```{r, message = FALSE, warning = FALSE, include = TRUE}
+
+library(dplyr)
+library(stringr)
+library(ggplot2)
+library(ggpubr)
+
+```
+
+## **Variables utilizadas**
+
+* **nivel_educ**: categórica ordinal (factor), con los niveles educacionales de la jefatura de hogar.
+* **ing_aut_hogar**: numérica continua, ingreso autónomo del hogar en pesos.
+
+Se usan solo estas dos porque la pregunta relaciona el nivel educacional de la jefatura con el ingreso del hogar. Se excluyen 3 hogares cuya jefatura declara "Sala cuna" o "Jardín Infantil" como nivel más alto, porque no es posible para una persona adulta.
+
+
+```{r, message = FALSE, warning = FALSE, include = TRUE}
+
+# Cargar dataset
+datos <- read.csv("EP01-Datos-Casen2024-RM.csv", stringsAsFactors = TRUE)
+
+# Ordenar nivel educacional según numeración
+datos <- datos |>
+  mutate(educ = as.numeric(str_extract(nivel_educ, "^[0-9]+")), nivel_educ = reorder(nivel_educ, educ))
+
+# Excluir niveles que no son posibles para una jefatura de hogar adulta
+datos <- datos |> filter(!educ %in% c(2, 3))
+
+# Ingreso en millones de pesos para que el eje del gráfico sea legible
+datos <- datos |> mutate(ingreso_mm = ing_aut_hogar / 1000000)
+
+tabla <- datos |>
+  group_by(nivel_educ) |>
+  summarise(
+    n = n(), mediana = median(ing_aut_hogar, na.rm = TRUE), q1 = quantile(ing_aut_hogar, 0.25, na.rm = TRUE), q3 = quantile(ing_aut_hogar, 0.75, na.rm = TRUE),
+    RIC = q3 - q1, media = mean(ing_aut_hogar, na.rm = TRUE), desv_est = sd(ing_aut_hogar, na.rm = TRUE)) |>
+  arrange(nivel_educ)
+
+# Mostrar tabla
+tabla
+
+# Crear boxplot
+# Gráfico de cajas del ingreso por nivel educacional
+g <- ggboxplot(datos, x = "nivel_educ", y = "ingreso_mm",
+               title = "Ingreso autónomo del hogar según nivel educacional",
+               xlab = "Nivel educacional de la jefatura de hogar",
+               ylab = "Ingreso autónomo del hogar [millones de pesos]",
+               fill = "steelblue", alpha = 0.7, orientation = "horizontal")
+g <- g + theme(plot.title.position = "plot")
+print(g)
+```
+
+
+## **Objetivos de los estadísticos calculados**
+
+* **Mediana:** Indicar el ingreso típico de cada nivel sin que los sueldos millonarios o extremos distorsionen el resultado.
+
+* **Q1 y Q3 (cuartiles)**: Marcar los límites donde se ubica el 50% central de los hogares en cada categoría.
+
+* **RIC (rango intercuartil)**: Medir la dispersión o variabilidad de los ingresos del grupo de manera confiable.
+
+## **Descripción del gráfico**
+
+* A medida que se sube en el grado educativo, las cajas y las líneas de las medianas se mueven visiblemente hacia arriba, es decir, hay mayores ingresos. El cambio más grande se nota al pasar de la educación media a la técnica superior y, sobre todo, a la universitaria y posgrados.
+
+* En los niveles básicos las cajas son más cortas en pesos, y en los profesionales y posgrados son más amplias. Sin embargo, en proporción a su mediana la dispersión es parecida: el RIC de Educación Básica es 1,24 veces su mediana y el de Profesional, 1,12 veces.En los niveles básicos las cajas son cortas (ingresos parecidos y bajos), mientras que en los profesionales y posgrados son más amplias, mostrando una mayor variabilidad en los ingresos de las personas.
+
+## **Conclusión:**
+**¿Tiene relación el nivel educacional de la jefatura de hogar con el ingreso autónomo del hogar?**
+
+Sí, hay una asociación positiva: las jefaturas de hogar con mayor nivel educacional tienden a tener hogares con mayor ingreso autónomo. En la tabla, la mediana del ingreso pasa de $678.936 en Educación Básica a $860.834 en Media Científico-Humanista, $1.967.084 en Profesional y $3.850.000 en Magíster. En el gráfico, las cajas suben con el nivel educacional, sobre todo al pasar a la educación superior. La asociación no es estrictamente creciente, porque Doctorado ($3.150.000) queda bajo Magíster.
+
+
+## **Qué no se puede concluir**
+
+* No se puede afirmar que estudiar más *cause* mayores ingresos. Las jefaturas con niveles del sistema antiguo (Primaria, Humanidades) tienen una edad mediana de 78 años y la mayoría ya no trabaja, así que parte de su menor ingreso se explica por la jubilación y no solo por la educación. Esto afecta la comparación entre los niveles bajos y los altos.
+* El ingreso es del hogar, no de la jefatura: incluye lo que aportan todos sus integrantes.
+* Doctorado tiene solo 85 hogares, así que no se puede concluir que tenga menos ingreso que Magíster.
