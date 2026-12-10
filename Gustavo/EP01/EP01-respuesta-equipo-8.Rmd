@@ -1,0 +1,197 @@
+---
+title: "EP01-respuesta-equipo-8"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+### **Pregunta:** ¿Tiene relación el nivel educacional de la jefatura de hogar con el ingreso autónomo del hogar?
+
+---
+
+### **Respuesta:**
+
+**Librerías:**
+
+```{r, message = FALSE, warning = FALSE}
+
+# tidyverse: dplyr (filter, mutate, summarise), stringr (str_extract) y forcats (fct_reorder)
+library(tidyverse)
+
+# ggpubr: gráficos con ggboxplot
+library(ggpubr)
+
+```
+
+**Carga de datos y tipos:**
+
+El archivo usa coma como separador y punto decimal, por lo que se lee con read.csv. Con stringsAsFactors = TRUE las columnas de texto quedan como factores. La única columna que no corresponde a una cantidad ni a una categoría es folio, que es un identificador, por lo que se deja como texto.
+
+```{r}
+
+# Cargar datos (el csv debe estar en la misma carpeta que este archivo)
+datos <- read.csv("EP01-Datos-Casen2024-RM.csv", stringsAsFactors = TRUE)
+
+# folio es un identificador, no una cantidad, así que se pasa a texto
+datos <- datos |>
+  mutate(folio = as.character(folio))
+
+# Revisar los tipos de cada columna
+str(datos)
+
+```
+
+R ordena los niveles de un factor alfabéticamente, por lo que "10. Técnica..." quedaría antes que "2. Sala cuna". Cada nivel de nivel_educ parte con el código de la encuesta, así que se extrae ese número y se usa para ordenar los niveles de menor a mayor.
+
+```{r}
+
+# Extraer el código numérico del inicio de cada nivel y ordenar el factor según ese código
+datos <- datos |>
+  mutate(codigo = as.numeric(str_extract(nivel_educ, "^[0-9]+")),
+         nivel_educ = fct_reorder(nivel_educ, codigo))
+
+# Comprobar el orden de los niveles
+levels(datos[["nivel_educ"]])
+
+```
+
+**Variables relevantes:**
+
+- nivel_educ: nivel educacional más alto al que asistió la jefatura de hogar. Es una variable categórica ordinal, representada como factor ordenado según el código de la encuesta. Se usa porque es la variable que define los grupos que se quieren comparar.
+
+- ing_aut_hogar: ingresos autónomos totales del hogar, en pesos. Es una variable numérica continua. Se usa porque es la medida del ingreso que pide la pregunta, y se prefiere sobre otras porque no incluye subsidios del Estado, que no dependen de la educación.
+
+No se usan las demás columnas porque la pregunta solo relaciona estas dos variables.
+
+**Revisión de los datos antes de resumirlos:**
+
+Al ser datos de una encuesta real, se revisan los valores faltantes y el tamaño de cada nivel educacional.
+
+```{r}
+
+# Valores faltantes en las dos variables que se usan
+datos |>
+  summarise(faltantes_nivel_educ = sum(is.na(nivel_educ)),
+            faltantes_ingreso = sum(is.na(ing_aut_hogar)))
+
+# Cantidad de hogares con ingreso autónomo igual a 0
+datos |>
+  summarise(ingreso_cero = sum(ing_aut_hogar == 0))
+
+# Cantidad de hogares en cada nivel educacional
+datos |>
+  count(nivel_educ, name = "n")
+
+```
+
+- No hay valores faltantes en las dos variables usadas (las columnas con datos faltantes son h_trab_sem y tipo_trab, que no se utilizan).
+
+- Hay 14 niveles en los datos, aunque el enunciado habla de 15. Falta el nivel 4.
+
+- Tres niveles tienen muy pocos hogares: Sala cuna (1), Jardín Infantil (2) y Educación Especial (14). Con tan pocos casos una mediana no es confiable, por lo que se excluyen del análisis (17 hogares de 14151). Se deja el mínimo de hogares por nivel en n_min para poder cambiarlo.
+
+- Hay 438 hogares con ingreso autónomo igual a 0. Son hogares reales que no generan ingresos por su cuenta (pueden depender, por ejemplo, de subsidios), por lo que se mantienen.
+
+```{r}
+
+# Mínimo de hogares para que un nivel educacional se incluya en el análisis
+n_min <- 30
+
+# Agregar el tamaño de cada nivel, conservar solo los niveles con al menos n_min hogares
+# y eliminar del factor los niveles que quedaron vacíos
+datos_educ <- datos |>
+  add_count(nivel_educ, name = "n_nivel") |>
+  filter(n_nivel >= n_min) |>
+  mutate(nivel_educ = fct_drop(nivel_educ))
+
+```
+
+**Medidas estadísticas:**
+
+Se calculan, para cada nivel educacional, el número de hogares, la mediana, el primer y el tercer cuartil y el rango intercuartil (RIC) del ingreso autónomo. Los ingresos son muy asimétricos (hay hogares con más de 40 millones de pesos y otros con 0), por lo que se prefieren medidas robustas en lugar de la media y la desviación estándar.
+
+- n: tamaño de cada grupo, para saber qué tan confiable es cada mediana.
+
+- Mediana: indica el ingreso típico de cada nivel, sin que los ingresos extremos lo distorsionen.
+
+- Q1 y Q3: marcan el rango donde se ubica el 50% central de los hogares de cada nivel.
+
+- RIC: mide la dispersión de los ingresos dentro de cada nivel.
+
+```{r}
+
+# Mostrar hasta 10 cifras significativas para ver los 3 decimales en la tabla
+options(pillar.sigfig = 10)
+
+# Resumen del ingreso autónomo (en pesos) por nivel educacional, redondeado a 3 decimales
+tabla <- datos_educ |>
+  group_by(nivel_educ) |>
+  summarise(n = n(),
+            mediana = round(median(ing_aut_hogar), 3),
+            Q1 = round(quantile(ing_aut_hogar, 0.25), 3),
+            Q3 = round(quantile(ing_aut_hogar, 0.75), 3),
+            RIC = round(IQR(ing_aut_hogar), 3))
+
+# Mostrar la tabla completa
+print(tabla, n = Inf, width = Inf)
+
+```
+
+**Gráfico:**
+
+Para comparar la distribución de una variable numérica entre varios grupos se usa un gráfico de cajas por nivel educacional. Las cajas se dibujan de forma horizontal para que se lean los nombres largos de los niveles, y se ordenan de menor a mayor nivel, de abajo hacia arriba. El ingreso se muestra en millones de pesos. El eje se limita a 14 millones para que las cajas se puedan comparar, y la cantidad de hogares que queda fuera del gráfico se calcula en el bloque siguiente.
+
+```{r, fig.width = 10, fig.height = 6}
+
+# Ingreso en millones de pesos y etiqueta de cada nivel con su número de hogares
+datos_graf <- datos_educ |>
+  mutate(ing_millones = ing_aut_hogar / 1000000,
+         etiqueta = fct_reorder(paste0(nivel_educ, " (n = ", n_nivel, ")"), codigo))
+
+# Límite superior del eje, en millones de pesos
+limite <- 14
+
+# Gráfico de cajas del ingreso por nivel educacional
+g <- ggboxplot(datos_graf, x = "etiqueta", y = "ing_millones",
+               fill = "steelblue", color = "steelblue4", alpha = 0.7,
+               title = "Ingreso autónomo del hogar según nivel educacional de la jefatura",
+               xlab = "Nivel educacional de la jefatura de hogar",
+               ylab = "Ingreso autónomo del hogar (millones de pesos)")
+
+# Girar el gráfico y limitar el eje del ingreso
+g <- g + coord_flip(ylim = c(0, limite))
+g <- g + theme(plot.title.position = "plot")
+print(g)
+
+# Hogares que quedan fuera del eje del gráfico
+datos_graf |>
+  summarise(fuera_del_grafico = sum(ing_millones > limite))
+
+```
+
+**Descripción del gráfico:**
+
+- Las cajas y sus medianas se desplazan hacia la derecha a medida que sube el nivel educacional. Las medianas pasan de 399704 pesos (Primaria o Preparatoria, sistema antiguo) y 425352 pesos (Nunca asistió) a 860833.5 pesos en Media Científico-Humanista, 1259500 pesos en Técnico Nivel Superior y 1967083.5 pesos en Profesional.
+
+- Los mayores ingresos se observan en las jefaturas con estudios de posgrado: la mediana es de 3850000 pesos en Magíster y de 3150000 pesos en Doctorado.
+
+- Las cajas son cortas en los niveles bajos y largas en los altos. El RIC pasa de 517930.25 pesos en Nunca asistió a 3887917 pesos en Magíster y 4070000 pesos en Doctorado, por lo que los ingresos son más parecidos entre los hogares de baja educación y más dispares entre los de alta educación.
+
+- Hay muchos puntos atípicos hacia ingresos altos en todos los niveles, lo que confirma la asimetría de los ingresos. Solo 45 hogares, con ingresos sobre 14 millones de pesos, quedan fuera del eje del gráfico.
+
+**Conclusión:**
+
+Sí, el nivel educacional de la jefatura de hogar tiene relación con el ingreso autónomo del hogar: a mayor nivel educacional, mayor es el ingreso típico del hogar. Esto se apoya en que la mediana crece de forma casi sostenida a lo largo de los niveles, desde 425352 pesos en quienes nunca asistieron hasta 3850000 pesos en Magíster. La diferencia es grande: la mediana de Magíster es más de cuatro veces la de Media Científico-Humanista (860833.5 pesos), y las cajas de ambos niveles no se superponen, ya que el Q1 de Magíster (2368750 pesos) es mayor que el Q3 de Media Científico-Humanista (1400000 pesos). Además, la variabilidad del ingreso también crece con el nivel educacional.
+
+La relación no es perfectamente ordenada. Los niveles del sistema antiguo (Humanidades y Técnica) tienen medianas menores que sus equivalentes actuales, Primaria o Preparatoria tiene una mediana levemente menor que Nunca asistió y Doctorado tiene una mediana menor que Magíster. Además, entre hogares con la misma educación hay una gran variación, por lo que las cajas de niveles cercanos se superponen bastante (por ejemplo, Profesional y Técnico Nivel Superior).
+
+**Qué no se puede concluir:**
+
+- Estos datos solo muestran una relación, no una causa: no se puede decir que estudiar más aumente el ingreso del hogar, porque otros factores como la edad, el tipo de trabajo o la zona también influyen en el ingreso y no fueron controlados. Esto afecta la interpretación de toda la conclusión.
+
+- El ingreso es del hogar completo y no solo de la jefatura, y no se ajusta por el número de personas. Un ingreso alto puede deberse a que varios integrantes aportan, no a la educación de la jefatura. Además, el nivel educacional es solo el de la jefatura, no el del resto del hogar.
+
+- Doctorado tiene solo 85 hogares, por lo que su mediana es menos confiable y no se puede afirmar que tener un doctorado implique un ingreso menor que tener un magíster. Los 17 hogares de los niveles excluidos tampoco se pueden describir.
+
+- El orden de los niveles sigue el código de la encuesta, pero los niveles del sistema antiguo no son directamente comparables con los actuales, por lo que la idea de que el nivel educacional crece de forma estricta es solo una aproximación.
+
+- Los datos son una selección de una encuesta y no incluyen factores de expansión, por lo que los resultados describen a estos hogares y no se pueden extrapolar con exactitud a toda la Región Metropolitana.

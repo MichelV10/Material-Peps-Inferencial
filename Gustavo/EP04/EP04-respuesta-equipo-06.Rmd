@@ -1,0 +1,380 @@
+---
+title: "EP04-respuesta-equipo-06"
+output: html_document
+date: "`r Sys.Date()`"
+---
+
+## **Preparación**
+
+Consideren un nivel de significación de 0,05 para todas las preguntas y, si hace falta un procedimiento post hoc, usen la corrección de Holm.
+
+```{r librerias, message = FALSE, warning = FALSE}
+
+# Librerías
+# tidyverse: slice, mutate, summarise, pivot_longer, etc.
+library(tidyverse)
+# RVAideMemoire: prueba Q de Cochran (cochran.qtest)
+library(RVAideMemoire)
+# rcompanion: post hoc de McNemar por pares (pairwiseMcnemar)
+library(rcompanion)
+
+# Fijar nivel de significación (el mismo para todas las preguntas)
+alfa <- 0.05
+
+```
+
+---
+
+## **Pregunta 1**
+
+Se llevó a cabo una investigación entre dos grupos demográficos: residentes urbanos y suburbanos. Seleccionaron aleatoriamente 30 residentes urbanos y 30 residentes suburbanos, y se les preguntó sobre su preferencia de transporte para desplazarse en la ciudad entre tres opciones comunes, obteniéndose que de los primeros 7 usan el Metro, 19 usan bicicletas y 4 su vehículo particular, mientras que entre los segundos 10 prefieren el Metro, 6 las bicicletas y 14 el vehículo particular. ¿Son iguales las distribuciones de las preferencias de transporte entre los dos grupos demográficos?
+
+### **Respuesta:**
+
+**Prueba elegida:**
+
+Corresponde la prueba chi-cuadrado de homogeneidad, porque se compara la distribución de una variable categórica con tres categorías (Metro, bicicleta o vehículo particular) entre dos poblaciones (residentes urbanos y suburbanos), con muestras independientes de 30 personas cada una.
+
+**Hipótesis:**
+
+$H_0$: los residentes urbanos y suburbanos tienen la misma distribución de preferencia de transporte.
+
+$H_A$: los residentes urbanos y suburbanos tienen distinta distribución de preferencia de transporte.
+
+**Tabla de frecuencias:**
+
+```{r tabla-p1}
+
+# Escribir las frecuencias del enunciado, una fila por grupo
+urbanos <- c(7, 19, 4)
+suburbanos <- c(10, 6, 14)
+tabla_1 <- as.table(rbind(urbanos, suburbanos))
+dimnames(tabla_1) <- list(zona = c("urbanos", "suburbanos"),
+                          transporte = c("Metro", "Bicicleta", "Particular"))
+
+# Mostrar las frecuencias observadas y la proporción de cada transporte en cada grupo
+print(tabla_1)
+print(round(prop.table(tabla_1, margin = 1), 3))
+
+# Aplicar la prueba chi-cuadrado de homogeneidad y mostrar las frecuencias esperadas
+prueba_1 <- chisq.test(tabla_1)
+print(prueba_1[["expected"]])
+
+```
+
+**Condiciones:**
+
+- Las observaciones son independientes entre sí: las personas se seleccionaron al azar de dos poblaciones que no se solapan, y 30 personas son mucho menos del 10 % de los residentes urbanos y de los suburbanos de una ciudad.
+
+- Cada persona se cuenta en una sola celda: cada una tiene una sola preferencia y pertenece a un solo grupo.
+
+- Todas las frecuencias esperadas son al menos 5: la menor es 8.500 (Metro, en ambos grupos). Si alguna fuera menor que 5, la aproximación chi-cuadrado no sería confiable y habría que usar la prueba exacta de Fisher.
+
+**Aplicación de la prueba:**
+
+```{r prueba-p1}
+
+# Mostrar el resultado de la prueba ómnibus
+print(prueba_1)
+
+```
+
+La prueba entrega $\chi^2(2) = 12.845$ y p = 0.002, menor que $\alpha = 0.05$, así que se rechaza la hipótesis nula. Como es una prueba ómnibus que rechaza, y la variable tiene tres categorías, hace falta un procedimiento post hoc para saber en cuáles difieren los grupos.
+
+**Procedimiento post hoc:**
+
+Cada categoría se compara con el resto en una tabla de 2 x 2, con la prueba chi-cuadrado sin la corrección de continuidad, y los tres valores p se ajustan con Holm. Antes se revisa que las frecuencias esperadas de esas tablas sean al menos 5.
+
+```{r posthoc-p1}
+
+# Armar la tabla de 2 x 2 de cada categoría contra el resto, a partir de la tabla original
+tabla_metro <- cbind(Metro = tabla_1[, "Metro"],
+                     Resto = rowSums(tabla_1) - tabla_1[, "Metro"])
+tabla_bici <- cbind(Bicicleta = tabla_1[, "Bicicleta"],
+                    Resto = rowSums(tabla_1) - tabla_1[, "Bicicleta"])
+tabla_particular <- cbind(Particular = tabla_1[, "Particular"],
+                          Resto = rowSums(tabla_1) - tabla_1[, "Particular"])
+
+# Aplicar la prueba chi-cuadrado sin corrección de continuidad a cada tabla
+ph_metro <- chisq.test(tabla_metro, correct = FALSE)
+ph_bici <- chisq.test(tabla_bici, correct = FALSE)
+ph_particular <- chisq.test(tabla_particular, correct = FALSE)
+
+# Mostrar la menor frecuencia esperada de las tres tablas
+cat("Menor frecuencia esperada:",
+    min(ph_metro[["expected"]], ph_bici[["expected"]], ph_particular[["expected"]]), "\n")
+
+# Reunir los estadísticos y los valores p, y ajustarlos con Holm
+posthoc_1 <- tibble(categoria = c("Metro", "Bicicleta", "Particular"),
+                    chi2 = c(ph_metro[["statistic"]], ph_bici[["statistic"]],
+                             ph_particular[["statistic"]]),
+                    p = c(ph_metro[["p.value"]], ph_bici[["p.value"]],
+                          ph_particular[["p.value"]])) |>
+  mutate(p_Holm = p.adjust(p, method = "holm")) |>
+  mutate(across(c(chi2, p, p_Holm), ~ num(., digits = 3)))
+print(posthoc_1)
+
+```
+
+La menor frecuencia esperada es 8.500, así que las tres comparaciones se pueden hacer con chi-cuadrado. Con Holm, hay diferencias significativas en la bicicleta y en el vehículo particular, y no hay evidencia suficiente de una diferencia en el Metro.
+
+**Conclusión:**
+
+Con un nivel de significación de 0.05, la distribución de las preferencias de transporte no es la misma entre residentes urbanos y suburbanos ($\chi^2(2) = 12.845$, p = 0.002). Según el post hoc con la corrección de Holm, la bicicleta es preferida por una proporción mayor de residentes urbanos (63.3 %) que de suburbanos (20.0 %), y el vehículo particular por una proporción mayor de suburbanos (46.7 %) que de urbanos (13.3 %). Para el Metro (23.3 % contra 33.3 %) no hay evidencia suficiente de una diferencia.
+
+---
+
+## **Pregunta 2**
+
+Un hotel está implementando un nuevo protocolo de limpieza para mejorar la calidad de servicio y la satisfacción de sus huéspedes. Para evaluar la efectividad de este protocolo, se seleccionaron aleatoriamente 26 habitaciones y se aplicó el protocolo de limpieza antiguo y nuevo de forma alternada. Después de la primera limpieza, se evaluó la calidad de limpieza de cada habitación. Luego, después de la segunda limpieza con el protocolo alternativo, se volvió a evaluar la calidad de limpieza. Los resultados se presentan a continuación:
+
+- 3 habitaciones mostraron una calidad de limpieza baja en ambas ocasiones.
+- 11 habitaciones con calidad de limpieza baja con el protocolo antiguo mostraron una mejora con el nuevo.
+- 9 habitaciones mantuvieron una alta calidad de limpieza con ambos protocolos.
+- 3 habitaciones mostraron una alta calidad de limpieza con el protocolo antiguo, pero una disminución con el protocolo nuevo.
+
+¿Hay evidencia de que el nuevo protocolo de limpieza haya tenido un efecto significativo en la calidad de limpieza de las habitaciones del hotel?
+
+### **Respuesta:**
+
+**Prueba elegida:**
+
+Corresponde la prueba de McNemar, porque la variable es dicotómica (calidad baja o alta) y se mide dos veces en las mismas 26 habitaciones, con el protocolo antiguo y con el nuevo. Son datos apareados en una tabla de 2 x 2.
+
+**Hipótesis:**
+
+$H_0$: en las habitaciones del hotel, los cambios de calidad baja a alta al pasar del protocolo antiguo al nuevo son tan frecuentes como los cambios de alta a baja.
+
+$H_A$: en las habitaciones del hotel, los cambios de calidad en un sentido son más frecuentes que en el otro.
+
+**Tabla de frecuencias:**
+
+```{r tabla-p2}
+
+# Escribir las frecuencias del enunciado: protocolo antiguo en las filas, nuevo en las columnas
+antiguo_baja <- c(3, 11)
+antiguo_alta <- c(3, 9)
+tabla_2 <- as.table(rbind(antiguo_baja, antiguo_alta))
+dimnames(tabla_2) <- list(antiguo = c("Baja", "Alta"),
+                          nuevo = c("Baja", "Alta"))
+print(tabla_2)
+
+# Contar las habitaciones que cambian (en un sentido y en el otro)
+cat("Cambios (b + c):", tabla_2["Baja", "Alta"] + tabla_2["Alta", "Baja"], "\n")
+
+# Proporción de habitaciones con calidad alta con cada protocolo
+cat("Calidad alta con el antiguo:", round(sum(tabla_2["Alta", ]) / sum(tabla_2), 3), "\n")
+cat("Calidad alta con el nuevo:", round(sum(tabla_2[, "Alta"]) / sum(tabla_2), 3), "\n")
+
+```
+
+**Condiciones:**
+
+- Los datos son apareados: cada habitación se evalúa con los dos protocolos.
+
+- Los casos (habitaciones) son independientes entre sí: se seleccionaron al azar, y se asume que 26 habitaciones son menos del 10 % de las habitaciones del hotel. Las dos mediciones de una misma habitación sí están relacionadas, y la prueba lo considera.
+
+- Hay más de 10 cambios: b + c = 14 (11 habitaciones mejoran y 3 empeoran). Se cuentan solo las habitaciones que cambian, no las 26. Con 10 o menos cambios, la aproximación chi-cuadrado no sería confiable y habría que usar una prueba exacta.
+
+**Aplicación de la prueba:**
+
+Se usa sin la corrección de continuidad (la función la aplica por omisión y no se recomienda).
+
+```{r prueba-p2}
+
+# Aplicar la prueba de McNemar sin corrección de continuidad
+prueba_2 <- mcnemar.test(tabla_2, correct = FALSE)
+print(prueba_2)
+
+```
+
+La prueba entrega $\chi^2(1) = 4.571$ y p = 0.033, menor que $\alpha = 0.05$, así que se rechaza la hipótesis nula. Es una tabla de 2 x 2, con una sola comparación, por lo que no hace falta un procedimiento post hoc.
+
+**Conclusión:**
+
+Con un nivel de significación de 0.05, hay evidencia de que el nuevo protocolo tiene un efecto en la calidad de limpieza de las habitaciones del hotel ($\chi^2(1) = 4.571$, p = 0.033). El efecto es una mejora: 11 habitaciones pasaron de calidad baja a alta y solo 3 de alta a baja, y la proporción de habitaciones con calidad alta fue 0.462 con el protocolo antiguo y 0.769 con el nuevo.
+
+---
+
+## **Pregunta 3**
+
+Una agencia de marketing desea determinar si hay una diferencia significativa en la efectividad de tres estrategias publicitarias utilizadas para promocionar un nuevo producto. Para ello, se ha recopilado información de personas que fueron expuestas a las tres estrategias publicitarias, registrando si mostraron una aceptación (A) o rechazo (R) a cada una de ellas. ¿Qué puede concluir la agencia de marketing sobre la efectividad de las estrategias publicitarias para promover el nuevo producto? Indicación: obtengan la muestra de 50 personas del archivo "EP04 Datos.csv", que se adjunta a esta tarea, usando la semilla 136.
+
+### **Respuesta:**
+
+**Prueba elegida:**
+
+Corresponde la prueba Q de Cochran, porque la respuesta es dicotómica (aceptación o rechazo) y se mide en las mismas 50 personas con tres estrategias. Son datos apareados, y cada persona es un bloque.
+
+**Hipótesis:**
+
+$H_0$: la proporción de personas que aceptan el producto es la misma con las tres estrategias publicitarias.
+
+$H_A$: la proporción de personas que aceptan el producto es distinta con al menos una de las estrategias.
+
+**Muestra:**
+
+```{r muestra-p3}
+
+# Leer los datos, que vienen separados por punto y coma
+# (el csv debe estar en la misma carpeta que este archivo)
+datos <- read.csv2("EP04 Datos.csv")
+
+# Sacar la muestra de 50 personas con la semilla 136
+set.seed(136)
+filas_3 <- sample(nrow(datos), 50)
+muestra_3 <- datos |> slice(filas_3)
+
+# Pasar a formato largo (una fila por persona y estrategia), con acepta = 1 si aceptó
+datos_3 <- muestra_3 |>
+  pivot_longer(c(estrategia_1, estrategia_2, estrategia_3),
+               names_to = "estrategia", values_to = "respuesta") |>
+  mutate(id = factor(id),
+         estrategia = factor(estrategia),
+         acepta = if_else(respuesta == "A", 1, 0))
+
+# Mostrar el tamaño de la población y la proporción de aceptación de cada estrategia
+cat("Personas en el archivo:", nrow(datos), "\n")
+datos_3 |>
+  group_by(estrategia) |>
+  summarise(n = n(),
+            aceptan = sum(acepta),
+            proporcion = num(mean(acepta), digits = 3))
+
+```
+
+**Condiciones:**
+
+- La variable de respuesta es dicotómica: acepta o rechaza.
+
+- La variable independiente es categórica: la estrategia publicitaria, con tres niveles.
+
+- Los bloques (personas) son independientes entre sí: las 50 se sortearon al azar de las 1500 del archivo, menos del 10 % de ellas, y la respuesta de una persona no influye en la de otra. Las tres respuestas de una misma persona sí están relacionadas, y la prueba lo considera.
+
+- El tamaño de la muestra es suficiente: n · k = 50 · 3 = 150, que es al menos 24.
+
+**Aplicación de la prueba:**
+
+```{r prueba-p3}
+
+# Aplicar la prueba Q de Cochran, con la persona como bloque
+prueba_3 <- cochran.qtest(acepta ~ estrategia | id, data = datos_3, alpha = alfa)
+print(prueba_3)
+
+```
+
+La prueba entrega Q(2) = 9.784 y p = 0.008, menor que $\alpha = 0.05$, así que se rechaza la hipótesis nula. La función agrega comparaciones por pares con otra prueba y otro ajuste, que no se usan. Como la ómnibus rechaza, hace falta un procedimiento post hoc para saber qué estrategias difieren.
+
+**Procedimiento post hoc:**
+
+Se aplica la prueba de McNemar a cada par de estrategias, sin corrección de continuidad, con el ajuste de Holm.
+
+```{r posthoc-p3}
+
+# Aplicar McNemar a cada par de estrategias, sin corrección de continuidad y con Holm
+posthoc_3 <- pairwiseMcnemar(acepta ~ estrategia | id, data = datos_3,
+                             test = "mcnemar", correct = FALSE, method = "holm")
+print(posthoc_3)
+
+```
+
+Con Holm, la estrategia 1 difiere de la 2 (p ajustado = 0.023) y de la 3 (p ajustado = 0.012), y no hay evidencia suficiente de que la 2 y la 3 difieran (p ajustado = 0.450).
+
+**Conclusión:**
+
+Con un nivel de significación de 0.05, la proporción de personas que aceptan el producto no es la misma con las tres estrategias (Q(2) = 9.784, p = 0.008). La estrategia 1 logra menos aceptación (28 %) que la estrategia 2 (50 %) y que la estrategia 3 (58 %). Entre las estrategias 2 y 3 no hay evidencia suficiente de una diferencia, así que la agencia debería evitar la estrategia 1, y con estos datos no puede decidir cuál de las otras dos es mejor.
+
+---
+
+## **Pregunta 4**
+
+Durante un apocalipsis zombie, un grupo de 10 mujeres y 15 hombres sobrevivientes se encuentra buscando desesperadamente refugio y encuentran dos edificios abandonados que podrían servir: una escuela y un centro comercial. Algunas personas piensan que la escuela es más segura, mientras que otras consideran que el centro comercial es más seguro. Después de discutirlo entre todos, votan a mano alzada: 5 mujeres y 4 hombres levantan la mano por la escuela abandonada mientras que los otros optan por el centro comercial. ¿Hay relación entre el sexo de la persona y el edificio abandonado que encuentra más seguro?
+
+### **Respuesta:**
+
+**Prueba elegida:**
+
+Corresponde la prueba exacta de Fisher, porque son dos variables dicotómicas (sexo y edificio elegido) observadas en dos grupos de personas distintas (mujeres y hombres), en una tabla de 2 x 2 con muestras pequeñas y una frecuencia esperada menor que 5.
+
+**Hipótesis:**
+
+$H_0$: el edificio que una persona encuentra más seguro es independiente de su sexo.
+
+$H_A$: el edificio que una persona encuentra más seguro está relacionado con su sexo.
+
+**Tabla de frecuencias:**
+
+```{r tabla-p4}
+
+# Escribir las frecuencias del enunciado (los otros eligen el centro comercial)
+mujeres <- c(5, 10 - 5)
+hombres <- c(4, 15 - 4)
+tabla_4 <- as.table(rbind(mujeres, hombres))
+dimnames(tabla_4) <- list(sexo = c("mujeres", "hombres"),
+                          edificio = c("escuela", "centro comercial"))
+
+# Mostrar las frecuencias observadas, la proporción por sexo y las frecuencias esperadas
+print(tabla_4)
+print(round(prop.table(tabla_4, margin = 1), 3))
+esperadas_4 <- outer(rowSums(tabla_4), colSums(tabla_4)) / sum(tabla_4)
+print(esperadas_4)
+
+```
+
+**Condiciones:**
+
+- Las dos variables son dicotómicas: se cumple.
+
+- Cada persona se cuenta en una sola celda: se cumple.
+
+- La frecuencia esperada de mujeres que eligen la escuela es 3.600, menor que 5. Esto no es una condición de la prueba exacta de Fisher, sino la razón por la que se prefiere a la chi-cuadrado.
+
+- Las observaciones son independientes entre sí: no se cumple. Las personas discutieron antes entre todas y votaron a mano alzada, así que cada una pudo escuchar los argumentos y ver el voto de las demás.
+
+Como falla la independencia, el resultado de la prueba no es confiable. Se aplica igual, para mostrar qué se habría concluido.
+
+**Aplicación de la prueba:**
+
+```{r prueba-p4}
+
+# Aplicar la prueba exacta de Fisher
+prueba_4 <- fisher.test(tabla_4)
+print(prueba_4)
+
+```
+
+La prueba entrega p = 0.397 y una razón de odds estimada de 2.634, con un intervalo de confianza del 95 % de [0.379, 20.412]. Es una tabla de 2 x 2, por lo que no corresponde un procedimiento post hoc.
+
+**Conclusión:**
+
+Con un nivel de significación de 0.05, no hay evidencia suficiente de una relación entre el sexo de la persona y el edificio que encuentra más seguro (p = 0.397). En la muestra, el 50 % de las mujeres y el 26.7 % de los hombres eligieron la escuela (razón de odds = 2.634), pero el intervalo contiene el 1. Esto no significa que no exista relación. Además, este resultado no es confiable, porque las observaciones no son independientes (ver la pregunta incógnita).
+
+---
+
+## **Pregunta incógnita**
+
+**Enunciado que no cumple una condición:**
+
+El de la pregunta 4, sobre el refugio en el apocalipsis zombie.
+
+**Condición que falla y por qué:**
+
+Falla la independencia de las observaciones. El enunciado dice que las personas votan después de discutirlo entre todas y a mano alzada. Quien duda puede dejarse convencer por los argumentos de otra persona o seguir el voto de la mayoría, así que la elección de una persona influye en la de otras.
+
+**Consecuencia para la conclusión:**
+
+La prueba exacta de Fisher supone que las observaciones son independientes, y su valor p se calcula bajo ese supuesto. Como aquí no se cumple, no se puede confiar en el valor p = 0.397, ni en la razón de odds, ni en la conclusión de la pregunta 4.
+
+**Cambio en el diseño:**
+
+Pedir a cada persona que elija por separado, en un voto secreto y sin discusión previa. Así nadie conoce la opinión ni el voto de las demás antes de elegir, y la elección de una persona no puede influir en la de otra. Aumentar el tamaño de la muestra no arregla el problema, porque las personas seguirían influyéndose.
+---
+
+### **Versión de R:**
+
+```{r version-r}
+
+# Mostrar la versión de R con que se hizo el análisis
+cat(R.version.string, "\n")
+
+```

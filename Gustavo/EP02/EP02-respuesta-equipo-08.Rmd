@@ -1,0 +1,306 @@
+---
+title: "EP02-respuesta-equipo-08"
+output: html_document
+date: "`r Sys.Date()`"
+---
+
+## **Preparación**
+
+```{r librerias, message = FALSE, warning = FALSE}
+
+# Librerías
+# tidyverse: filtrar, resumir y crear variables
+library(tidyverse)
+# ggpubr: gráficos Q-Q (ggqqplot)
+library(ggpubr)
+
+# Cargar los datos (read.csv2 lee separador ";" y coma decimal)
+datos <- read.csv2("EP02-Datos.csv")
+
+# Mejora de cada atleta: positiva significa que bajó su tiempo
+# (se redondea a 2 decimales, como los datos, para comparar bien con los umbrales)
+datos <- datos |> mutate(Mejora = round(Previo - Posterior, 2))
+
+# Nivel de significación para las cuatro preguntas
+alfa <- 0.05
+
+# Atletas de cada zona
+cn <- datos |> filter(Zona == "Centro-Norte")
+cs <- datos |> filter(Zona == "Centro-Sur")
+
+```
+
+## **Contexto**
+
+Un programa piloto de desarrollo de talentos en atletismo eligió al azar a 101 de los varios miles de varones de 15 a 17 años que corrieron los 100 metros planos en los juegos escolares del año pasado, y los entrenó durante seis meses en centros de tres zonas del país. Cada fila de los datos es un atleta, con su zona, su mejor marca antes del programa (Previo) y su mejor marca tras el entrenamiento (Posterior), en segundos.
+
+---
+
+## **Pregunta 1**
+
+¿Es distinta la proporción de atletas que mejoraron su marca en al menos 0,29 segundos entre las zonas Centro-Norte y Sur?
+
+### **Respuesta:**
+
+**Análisis de la pregunta:**
+
+- Variable: si el atleta mejoró al menos 0.29 segundos o no (dicotómica). No viene en los datos, se obtiene de Previo - Posterior. El éxito es mejorar 0.29 segundos o más.
+- Grupos: atletas de Centro-Norte y de Sur. Son atletas distintos, por lo que las muestras son independientes.
+- Parámetro: diferencia entre las proporciones poblacionales, $p_{CN} - p_{S}$.
+- Valor de referencia y sentido: 0, y la pregunta busca una diferencia en cualquier sentido. Los 0.29 segundos no son el valor nulo, son el umbral que define la variable.
+
+**Hipótesis:**
+
+Sean $p_{CN}$ y $p_{S}$ las proporciones de atletas de las zonas Centro-Norte y Sur que mejoran su marca en al menos 0.29 segundos.
+
+$H_0$: la proporción de atletas que mejoran al menos 0.29 segundos es la misma en las dos zonas. Es decir, $p_{CN} - p_{S} = 0$.
+
+$H_A$: la proporción de atletas que mejoran al menos 0.29 segundos es distinta entre las dos zonas. Es decir, $p_{CN} - p_{S} \neq 0$.
+
+**Prueba elegida:**
+
+Prueba para la diferencia de dos proporciones (prop.test()), porque la variable es dicotómica y se comparan dos grupos independientes. No es McNemar, porque los atletas no están pareados.
+
+```{r tabla-p1}
+
+# Éxitos, fracasos y proporción de éxito en cada zona
+tabla_1 <- datos |>
+  filter(Zona %in% c("Centro-Norte", "Sur")) |>
+  group_by(Zona) |>
+  summarise(exitos = sum(Mejora >= 0.29),
+            fracasos = sum(Mejora < 0.29),
+            n = n()) |>
+  mutate(proporcion = exitos / n)
+print(tabla_1 |> mutate(proporcion = num(proporcion, digits = 3)))
+
+# Proporción agrupada y éxitos y fracasos esperados si H0 es cierta
+p_agrupada <- sum(tabla_1[["exitos"]]) / sum(tabla_1[["n"]])
+cat("Proporción agrupada:", round(p_agrupada, 3), "\n")
+esperados <- tabla_1 |>
+  mutate(exitos_esperados = num(n * p_agrupada, digits = 3),
+         fracasos_esperados = num(n * (1 - p_agrupada), digits = 3)) |>
+  select(Zona, exitos_esperados, fracasos_esperados)
+print(esperados)
+
+```
+
+**Condiciones:**
+
+- Independencia: los atletas fueron elegidos al azar, son menos del 10 % de los varios miles de la población y son distintos en cada zona. Se cumple.
+- Éxito-fracaso: como $H_0$ supone proporciones iguales, se revisa con la proporción agrupada (0.522). Se esperan 17.739 éxitos y 16.261 fracasos en Centro-Norte, y 18.261 éxitos y 16.739 fracasos en Sur. Todos son al menos 10, por lo que se puede usar el modelo normal.
+
+```{r prueba-p1}
+
+# prop.test recibe los éxitos y los tamaños de muestra, en el orden Centro-Norte, Sur
+prueba_1 <- prop.test(x = tabla_1[["exitos"]], n = tabla_1[["n"]],
+                      alternative = "two.sided", conf.level = 1 - alfa)
+print(prueba_1)
+
+```
+
+**Conclusión:**
+
+Con α = 0.05, no se rechaza $H_0$ ($\chi^2(1) = 0.013$, p = 0.908). No hay evidencia suficiente para afirmar que la proporción de atletas que mejoran su marca en al menos 0.29 segundos sea distinta entre las zonas Centro-Norte (0.500 en la muestra) y Sur (0.543). El intervalo de 95 % de confianza para $p_{CN} - p_{S}$ es [-0.307, 0.222], que incluye el 0.
+
+---
+
+## **Pregunta 2**
+
+¿Es posible afirmar que, tras los seis meses de entrenamiento, el tiempo medio de los atletas de la zona Centro-Sur es mayor que el de los de la zona Centro-Norte en menos de 0,55 segundos?
+
+### **Respuesta:**
+
+**Análisis de la pregunta:**
+
+- Variable: Posterior, la mejor marca tras el entrenamiento, en segundos (numérica continua).
+- Grupos: atletas de Centro-Sur y de Centro-Norte. Son atletas distintos, por lo que las muestras son independientes.
+- Parámetro: diferencia entre las medias poblacionales, $\mu_{CS} - \mu_{CN}$.
+- Valor de referencia y sentido: 0.55 segundos, y el sentido es menor ("en menos de").
+
+**Hipótesis:**
+
+Sean $\mu_{CS}$ y $\mu_{CN}$ los tiempos medios poblacionales tras el entrenamiento de los atletas de las zonas Centro-Sur y Centro-Norte.
+
+$H_0$: el tiempo medio de Centro-Sur es mayor que el de Centro-Norte en 0.55 segundos. Es decir, $\mu_{CS} - \mu_{CN} = 0.55$.
+
+$H_A$: la diferencia entre el tiempo medio de Centro-Sur y el de Centro-Norte es menor que 0.55 segundos. Es decir, $\mu_{CS} - \mu_{CN} < 0.55$.
+
+**Prueba elegida:**
+
+Prueba t de Welch para dos muestras independientes. Es una prueba t, y no Z, porque no se conocen las desviaciones estándar poblacionales. Se usa Welch porque no exige varianzas iguales, y las muestras tienen desviaciones estándar muy distintas (0.682 en Centro-Sur y 0.384 en Centro-Norte).
+
+```{r tabla-p2}
+
+# Tamaño, media y desviación estándar del tiempo posterior en cada zona
+tabla_2 <- datos |>
+  filter(Zona %in% c("Centro-Sur", "Centro-Norte")) |>
+  group_by(Zona) |>
+  summarise(n = n(),
+            media = num(mean(Posterior), digits = 3),
+            desviacion = num(sd(Posterior), digits = 3))
+print(tabla_2)
+
+# Gráficos Q-Q de cada zona
+g_2 <- ggqqplot(datos |> filter(Zona %in% c("Centro-Sur", "Centro-Norte")),
+                x = "Posterior", facet.by = "Zona", color = "steelblue",
+                title = "Tiempo tras el entrenamiento, por zona",
+                xlab = "Cuantiles teóricos", ylab = "Tiempo [s]")
+print(g_2)
+
+# Prueba de Shapiro-Wilk en cada zona
+print(shapiro.test(cs[["Posterior"]]))
+print(shapiro.test(cn[["Posterior"]]))
+
+```
+
+**Condiciones:**
+
+- Independencia: los atletas fueron elegidos al azar, son menos del 10 % de la población y son distintos en cada zona. Las dos muestras son independientes entre sí.
+- Normalidad: en los gráficos Q-Q los puntos siguen la recta y quedan dentro de la banda, sin valores atípicos claros. Shapiro-Wilk no da evidencia contra la normalidad en Centro-Sur (W = 0.976, p = 0.666) ni en Centro-Norte (W = 0.962, p = 0.285).
+
+```{r prueba-p2}
+
+# x es Centro-Sur e y es Centro-Norte: se prueba mu_CS - mu_CN
+prueba_2 <- t.test(x = cs[["Posterior"]], y = cn[["Posterior"]],
+                   mu = 0.55, alternative = "less",
+                   var.equal = FALSE, conf.level = 1 - alfa)
+print(prueba_2)
+
+# Diferencia observada entre las medias
+cat("Diferencia de medias:",
+    round(mean(cs[["Posterior"]]) - mean(cn[["Posterior"]]), 3), "\n")
+
+```
+
+**Conclusión:**
+
+Con α = 0.05, se rechaza $H_0$ en favor de $H_A$ (t(48.197) = -2.986, p = 0.002). Los datos permiten afirmar que, tras el entrenamiento, la diferencia entre el tiempo medio de los atletas de Centro-Sur y el de los de Centro-Norte es menor que 0.55 segundos. La diferencia observada fue de 0.140 segundos (12.179 contra 12.039), y el intervalo unilateral de 95 % de confianza para $\mu_{CS} - \mu_{CN}$ es (-∞, 0.370] segundos. La prueba solo muestra que la diferencia es menor que 0.55, no demuestra que Centro-Sur tenga un tiempo medio mayor que Centro-Norte.
+
+---
+
+## **Pregunta 3**
+
+¿Es el tiempo medio de los atletas de la zona Centro-Norte antes del entrenamiento distinto de 12,15 segundos?
+
+### **Respuesta:**
+
+**Análisis de la pregunta:**
+
+- Variable: Previo, la mejor marca antes del programa, en segundos (numérica continua).
+- Grupos: uno solo, los atletas de Centro-Norte.
+- Parámetro: el tiempo medio poblacional antes del entrenamiento, $\mu_{CN}$.
+- Valor de referencia y sentido: 12.15 segundos, y la pregunta busca una diferencia en cualquier sentido ("distinto de").
+
+**Hipótesis:**
+
+Sea $\mu_{CN}$ el tiempo medio poblacional de los atletas de la zona Centro-Norte antes del entrenamiento.
+
+$H_0$: el tiempo medio antes del entrenamiento es de 12.15 segundos. Es decir, $\mu_{CN} = 12.15$.
+
+$H_A$: el tiempo medio antes del entrenamiento es distinto de 12.15 segundos. Es decir, $\mu_{CN} \neq 12.15$.
+
+**Prueba elegida:**
+
+Prueba t para una muestra, porque se infiere sobre una media y no se conoce la desviación estándar poblacional (por eso no es una prueba Z).
+
+```{r condiciones-p3}
+
+# Gráfico Q-Q del tiempo previo en Centro-Norte
+g_3 <- ggqqplot(cn, x = "Previo", color = "steelblue",
+                title = "Centro-Norte, antes del entrenamiento",
+                xlab = "Cuantiles teóricos", ylab = "Tiempo [s]")
+print(g_3)
+
+# Prueba de Shapiro-Wilk
+print(shapiro.test(cn[["Previo"]]))
+
+```
+
+**Condiciones:**
+
+- Independencia: los 34 atletas son personas distintas, elegidas al azar, y son menos del 10 % de la población.
+- Normalidad: en el gráfico Q-Q los puntos siguen la recta y quedan dentro de la banda. Shapiro-Wilk no da evidencia contra la normalidad (W = 0.956, p = 0.187).
+
+```{r prueba-p3}
+
+# Prueba t para una muestra contra 12.15 segundos
+prueba_3 <- t.test(cn[["Previo"]], mu = 12.15, alternative = "two.sided",
+                   conf.level = 1 - alfa)
+print(prueba_3)
+
+```
+
+**Conclusión:**
+
+Con α = 0.05, se rechaza $H_0$ en favor de $H_A$ (t(33) = 2.907, p = 0.006). Los datos permiten afirmar que el tiempo medio de los atletas de Centro-Norte antes del entrenamiento es distinto de 12.15 segundos. La media de la muestra fue de 12.349 segundos, y el intervalo de 95 % de confianza para la media es [12.210, 12.488] segundos, que no incluye 12.15.
+
+---
+
+## **Pregunta 4**
+
+¿Sugieren los datos que la mejora media de los atletas de la zona Centro-Norte tras el entrenamiento es distinta de 0,29 segundos?
+
+### **Respuesta:**
+
+**Análisis de la pregunta:**
+
+- Variable: la mejora de cada atleta, que no viene en los datos y se obtiene de Previo - Posterior.
+- Grupos: uno solo, los atletas de Centro-Norte, con dos marcas por atleta. Las marcas Previo y Posterior están pareadas.
+- Parámetro: la media poblacional de las mejoras, $\mu_d$.
+- Valor de referencia y sentido: 0.29 segundos, y la pregunta busca una diferencia en cualquier sentido ("distinta de").
+
+**Hipótesis:**
+
+Sea $d_i = Previo_i - Posterior_i$ la mejora del atleta $i$, y $\mu_d$ la media de las mejoras en la población de atletas de Centro-Norte.
+
+$H_0$: la mejora media es de 0.29 segundos. Es decir, $\mu_d = 0.29$.
+
+$H_A$: la mejora media es distinta de 0.29 segundos. Es decir, $\mu_d \neq 0.29$.
+
+**Prueba elegida:**
+
+Prueba t para muestras pareadas, porque las dos marcas de un atleta no son independientes (su correlación es 0.954). Es una prueba t, y no Z, porque no se conoce la desviación estándar poblacional de las mejoras.
+
+```{r condiciones-p4}
+
+# Correlación entre las dos marcas de cada atleta
+cat("Correlación:", round(cor(cn[["Previo"]], cn[["Posterior"]]), 3), "\n")
+
+# En una prueba pareada la normalidad se revisa en las diferencias
+g_4 <- ggqqplot(cn, x = "Mejora", color = "steelblue",
+                title = "Centro-Norte, mejora de cada atleta",
+                xlab = "Cuantiles teóricos", ylab = "Mejora [s]")
+print(g_4)
+
+print(shapiro.test(cn[["Mejora"]]))
+
+```
+
+**Condiciones:**
+
+- Independencia: los 34 atletas son distintos, elegidos al azar y menos del 10 % de la población, así que los pares de marcas son independientes entre sí.
+- Normalidad de las diferencias: en el gráfico Q-Q los puntos siguen la recta y casi todos quedan dentro de la banda, salvo el atleta con mayor mejora (0.67 segundos), que queda apenas sobre ella. Shapiro-Wilk no da evidencia contra la normalidad (W = 0.949, p = 0.117).
+
+```{r prueba-p4}
+
+# Prueba t pareada: calcula Previo - Posterior, igual que la mejora
+prueba_4 <- t.test(x = cn[["Previo"]], y = cn[["Posterior"]], paired = TRUE,
+                   mu = 0.29, alternative = "two.sided", conf.level = 1 - alfa)
+print(prueba_4)
+
+```
+
+**Conclusión:**
+
+Con α = 0.05, no se rechaza $H_0$ (t(33) = 0.962, p = 0.343). No hay evidencia suficiente para afirmar que la mejora media de los atletas de Centro-Norte sea distinta de 0.29 segundos. La mejora media de la muestra fue de 0.310 segundos, y el intervalo de 95 % de confianza para la mejora media es [0.268, 0.351] segundos, que incluye 0.29.
+
+---
+
+### **Versión de R:**
+
+```{r version-r}
+
+# Mostrar la versión de R con que se hizo el análisis
+cat(R.version.string, "\n")
+
+```
