@@ -1,6 +1,5 @@
 ---
 title: "Ejercicio Práctico 2"
-author: "Diego Lefiman | Michel Vargas | Gustavo Vásquez"
 date: "`r Sys.Date()`"
 output: html_document
 ---

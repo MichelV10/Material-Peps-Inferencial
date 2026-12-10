@@ -1,6 +1,5 @@
 ---
 title: "EP01-respuesta-equipo-8"
-author: "Diego Lefiman | Michel Vargas | Gustavo Vásquez"
 date: "`r Sys.Date()`"
 output: html_document
 ---
